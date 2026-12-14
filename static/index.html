@@ -23,7 +23,8 @@
     border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
     font-size: 14px; outline: none; }
   input:focus, select:focus { border-color: var(--accent); }
-  #q { flex: 1; min-width: 220px; }
+  .searchbox { display: flex; gap: 6px; flex: 1; min-width: 220px; }
+  #q { flex: 1; min-width: 0; }
   button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
     padding: 8px 14px; font-size: 14px; cursor: pointer; }
   button.secondary { background: var(--panel2); border: 1px solid var(--line); }
@@ -98,7 +99,7 @@
     button { padding: 10px 12px; }
     /* шапка в три уровня: [заголовок + вход] / [поиск] / [категории+дата] */
     #authArea { order: 0; }
-    #q { order: 1; flex: 1 1 100%; min-width: 0; }
+    .searchbox { order: 1; flex: 1 1 100%; }
     #catSel, #dateSel { order: 2; flex: 1 1 0; min-width: 0; }
     #catClear, #reload { order: 2; flex: none; }
     /* список каналов сверху компактный, программа получает максимум места */
@@ -114,7 +115,10 @@
 <header>
   <div class="row">
     <h1>EPG<span>Web</span></h1>
-    <input type="text" id="q" placeholder="Поиск канала…" autocomplete="off">
+    <span class="searchbox">
+      <input type="text" id="q" placeholder="Поиск канала…" autocomplete="off">
+      <button id="qClear" class="secondary" title="Сбросить поиск" style="display:none">✕</button>
+    </span>
     <select id="catSel" title="В скобках — сколько каналов и программ этой категории в источнике. Показаны каналы, где идёт хотя бы одна программа категории"><option value="">Все категории</option></select>
     <button id="catClear" class="secondary" title="Сбросить выбор категории" style="display:none">✕</button>
     <select id="dateSel" title="Дата"></select>
@@ -269,7 +273,7 @@ function plural(n, one, few, many) {
 }
 async function loadCategories() {
   try {
-    const cats = await (await fetch("api/categories?limit=300")).json();
+    const cats = await (await fetch("api/categories?limit=2000")).json();
     const sel = $("catSel");
     sel.innerHTML = "";
     const all = document.createElement("option");
@@ -306,12 +310,22 @@ $("catClear").onclick = () => {
 // ---------- каналы ----------
 let searchTimer = null;
 $("q").addEventListener("input", e => {
+  $("qClear").style.display = e.target.value ? "" : "none";
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     state.q = e.target.value.trim();
     loadChannels(true);
   }, 250);
 });
+
+// ---------- сброс поиска ----------
+$("qClear").onclick = () => {
+  $("q").value = "";
+  $("qClear").style.display = "none";
+  state.q = "";
+  clearTimeout(searchTimer);
+  loadChannels(true);
+};
 
 async function loadChannels(reset) {
   if (reset) state.chOffset = 0;

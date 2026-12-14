@@ -651,6 +651,7 @@ def api_categories(limit: int = Query(300, ge=1, le=2000)):
         rows = con.execute("""
             SELECT c.name AS name, c.n AS n,
                    (SELECT COUNT(*) FROM chan_cats cc
+                     JOIN channels ch ON ch.id = cc.channel_id
                      WHERE cc.category = c.name) AS n_chans
             FROM categories c
         """).fetchall()
