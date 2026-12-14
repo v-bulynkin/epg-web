@@ -1,0 +1,101 @@
+# EPG Web: ConfigMap с ссылкой на источник + Deployment + Service.
+# Применить:  kubectl apply -f epg-web.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: epg-web-config
+  labels:
+    app: epg-web
+data:
+  # Ссылка, откуда качать архив с телепрограммой.
+  # Поддерживаются http(s)-URL (gzip по сигнатуре файла), file:// и локальный путь.
+  EPG_URL: "http://epg.one/ru2.xml.gz"
+  # Интервал автообновления: 1w/3d/30h/180m, число без суффикса = часы,
+  # 0 = не автообновлять. При старте качается только если базы нет или она старше.
+  EPG_REFRESH: "12h"
+  EPG_TIMEOUT: "120"
+  # Авторизация: срок жизни сессии в днях и флаг Secure для cookie
+  # (ставьте "1" при доступе из интернета за TLS-прокси).
+  AUTH_SESSION_DAYS: "30"
+  AUTH_COOKIE_SECURE: "0"
+  # "1" — закрыть весь сервис: смотреть программу можно только после входа.
+  AUTH_REQUIRED: "0"
+  # Префикс подпути за reverse-прокси (например, "epg" для example.com/epg).
+  # Пусто — сервис в корне домена. См. README: «Работа на подпути».
+  # BASE_PATH: "epg"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: epg-web
+  labels:
+    app: epg-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: epg-web
+  template:
+    metadata:
+      labels:
+        app: epg-web
+    spec:
+      # Не root: UID/GID 10001 совпадает с пользователем app в Dockerfile.
+      # fsGroup даёт группе записи право на запись в emptyDir-том.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: epg-web
+          image: epg-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: epg-web-config
+          env:
+            - name: DATA_DIR
+              value: /data
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /api/status
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: epg-web
+  labels:
+    app: epg-web
+spec:
+  selector:
+    app: epg-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+  type: ClusterIP

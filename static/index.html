@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPG Web — телепрограмма</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #1a2130; --panel2: #212a3d; --line: #2c374e;
+    --text: #e8ecf3; --muted: #8b97ad; --accent: #4f8cff; --ok: #3ecf8e; --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text);
+         display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+         overflow: hidden; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--panel);
+           border-bottom: 1px solid var(--line); padding: 12px 16px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0 8px 0 0; white-space: nowrap; }
+  h1 span { color: var(--accent); }
+  input[type=text], select { background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+    font-size: 14px; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  #q { flex: 1; min-width: 220px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button.secondary { background: var(--panel2); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { font-size: 12px; color: var(--muted); padding: 6px 16px;
+            background: var(--bg); border-bottom: 1px solid var(--line);
+            display: flex; gap: 16px; flex-wrap: wrap; }
+  #status.error { color: var(--err); }
+  main { display: grid; grid-template-columns: 320px 1fr; flex: 1; min-height: 0; }
+  #chanList { overflow-y: auto; border-right: 1px solid var(--line); }
+  .chan { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer;
+          display: flex; gap: 10px; align-items: center; }
+  .chan:hover { background: var(--panel); }
+  .chan.active { background: var(--panel2); box-shadow: inset 3px 0 0 var(--accent); }
+  .chan img { width: 40px; height: 26px; object-fit: contain; background: #fff;
+              border-radius: 4px; flex: none; }
+  .chan .nm { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chan .sub { font-size: 11px; color: var(--muted); }
+  #progPane { overflow-y: auto; padding: 16px; }
+  .placeholder { color: var(--muted); text-align: center; margin-top: 80px; font-size: 15px; }
+  table.prog { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.prog td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.t { color: var(--accent); white-space: nowrap; width: 110px; font-variant-numeric: tabular-nums; }
+  td.title { font-weight: 600; }
+  td .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px;
+             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+             overflow: hidden; }
+  .cat { display: inline-block; background: var(--panel2); border: 1px solid var(--line);
+         color: var(--muted); font-size: 11px; border-radius: 20px; padding: 1px 8px;
+         margin: 2px 4px 0 0; }
+  .now { background: rgba(79, 140, 255, .08); }
+  .now td.t::after { content: " ●"; color: var(--ok); }
+  option.today { color: var(--ok); font-weight: 700; }
+  .star { flex: none; margin-left: auto; cursor: pointer; color: var(--muted);
+          font-size: 17px; padding: 2px 4px; user-select: none; }
+  .star:hover { color: var(--text); }
+  .star.on { color: #f5c518; }
+  #authArea { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  #userInfo { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  #favBtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #loginModal { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); z-index: 100;
+           display: flex; align-items: center; justify-content: center; padding: 20px; }
+  #loginModal[hidden] { display: none; }
+  .login-fields { padding: 6px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .login-fields input { background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+    font-size: 14px; outline: none; }
+  .login-fields input:focus { border-color: var(--accent); }
+  #loginErr { color: var(--err); font-size: 13px; min-height: 16px; }
+  .pager { display: flex; gap: 8px; align-items: center; padding: 10px 14px;
+           border-top: 1px solid var(--line); position: sticky; bottom: 0;
+           background: var(--bg); font-size: 13px; color: var(--muted); }
+  tr.detailable { cursor: pointer; }
+  tr.detailable:hover td { background: rgba(79, 140, 255, .06); }
+  #modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); z-index: 100;
+           display: flex; align-items: center; justify-content: center; padding: 20px; }
+  #modal[hidden] { display: none; }
+  .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+               max-width: 720px; width: 100%; max-height: 82vh; display: flex;
+               flex-direction: column; }
+  .modal-head { display: flex; justify-content: space-between; align-items: flex-start;
+                 gap: 10px; padding: 16px 16px 6px; }
+  .modal-title { font-size: 17px; font-weight: 700; }
+  .modal-meta { color: var(--muted); font-size: 13px; padding: 0 16px 8px; }
+  .modal-desc { padding: 0 16px 16px; overflow-y: auto; white-space: pre-wrap;
+                 font-size: 14px; line-height: 1.5; }
+  @media (max-width: 760px) {
+    header { padding: 8px 10px; }
+    h1 { font-size: 16px; }
+    /* 16px — иначе iOS зумит страницу при фокусе на поле */
+    input[type=text], select { font-size: 16px; padding: 10px 12px; }
+    button { padding: 10px 12px; }
+    /* шапка в три уровня: [заголовок + вход] / [поиск] / [категории+дата] */
+    #authArea { order: 0; }
+    #q { order: 1; flex: 1 1 100%; min-width: 0; }
+    #catSel, #dateSel { order: 2; flex: 1 1 0; min-width: 0; }
+    #catClear, #reload { order: 2; flex: none; }
+    /* список каналов сверху компактный, программа получает максимум места */
+    main { grid-template-columns: 1fr; grid-template-rows: minmax(0, 160px) minmax(0, 1fr); }
+    #chanList { border-right: 0; border-bottom: 1px solid var(--line); }
+    .chan { padding: 12px 14px; }
+    #progPane { padding: 10px; }
+    table.prog td { padding: 10px 6px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>EPG<span>Web</span></h1>
+    <input type="text" id="q" placeholder="Поиск канала…" autocomplete="off">
+    <select id="catSel" title="В скобках — сколько каналов и программ этой категории в источнике. Показаны каналы, где идёт хотя бы одна программа категории"><option value="">Все категории</option></select>
+    <button id="catClear" class="secondary" title="Сбросить выбор категории" style="display:none">✕</button>
+    <select id="dateSel" title="Дата"></select>
+    <button id="reload" class="secondary" title="Перестроить базу из источника">⟳</button>
+    <span id="authArea">
+      <span id="userInfo"></span>
+      <button id="favBtn" class="secondary" title="Только избранные каналы" style="display:none">★ Избранное</button>
+      <button id="authBtn" class="secondary" title="Войти / выйти">Войти</button>
+    </span>
+  </div>
+</header>
+<div id="status">Загрузка состояния…</div>
+<main>
+  <div id="chanList"><div class="placeholder">Загрузка каналов…</div></div>
+  <div id="progPane"><div class="placeholder">Выберите канал</div></div>
+</main>
+
+<div id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title"></div>
+      <button id="modalClose" class="secondary" title="Закрыть">✕</button>
+    </div>
+    <div class="modal-meta"></div>
+    <div class="modal-desc"></div>
+  </div>
+</div>
+
+<div id="loginModal" hidden>
+  <div class="modal-box" style="max-width:340px">
+    <div class="modal-head">
+      <div class="modal-title">Вход</div>
+      <button id="loginClose" class="secondary" title="Закрыть">✕</button>
+    </div>
+    <div class="login-fields">
+      <input type="text" id="loginUser" placeholder="Логин" autocomplete="username">
+      <input type="password" id="loginPass" placeholder="Пароль" autocomplete="current-password">
+      <div id="loginErr"></div>
+      <button id="loginSubmit">Войти</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = {
+  q: "", cat: "", date: "", chan: null,
+  chOffset: 0, chLimit: 200, chTotal: 0,
+  minDate: null, maxDate: null, ready: false,
+  favFilter: false,
+};
+
+const TZ_MIN = -new Date().getTimezoneOffset(); // локальное смещение в минутах
+function fmtTime(epoch) {
+  return new Date(epoch * 1000).toLocaleTimeString("ru-RU",
+    {hour: "2-digit", minute: "2-digit"});
+}
+function fmtDur(sec) {
+  const units = [[604800, "нед"], [86400, "дн"], [3600, "ч"], [60, "мин"]];
+  for (const [v, name] of units)
+    if (sec >= v && sec % v === 0) return (sec / v) + " " + name;
+  return sec + " с";
+}
+function fmtDateTime(epoch) {
+  return new Date(epoch * 1000).toLocaleString("ru-RU",
+    {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
+}
+
+// ---------- статус ----------
+async function pollStatus() {
+  try {
+    const s = await (await fetch("api/status")).json();
+    maybePromptLogin(s);
+    const el = $("status");
+    if (s.state === "error") {
+      el.className = "error";
+      el.textContent = "Ошибка: " + s.error;
+      return;
+    }
+    el.className = "";
+    if (s.state === "loading") {
+      el.textContent = "Загружается и индексируется программа… (" + s.source + ")";
+      return;
+    }
+    if (!state.ready) {
+      state.ready = true;
+      state.minDate = s.min_start; state.maxDate = s.max_stop;
+      buildDates(s);
+      loadCategories();
+      loadChannels(true);
+    }
+    el.innerHTML = "";
+    const parts = [
+      "каналов: " + s.channels.toLocaleString("ru-RU"),
+      "программ: " + s.programmes.toLocaleString("ru-RU"),
+      "категорий: " + s.categories.toLocaleString("ru-RU"),
+    ];
+    if (s.loaded_at) parts.push("обновлено: " +
+      new Date(s.loaded_at * 1000).toLocaleTimeString("ru-RU"));
+    if (s.refresh_seconds > 0) parts.push("автообновление: " + fmtDur(s.refresh_seconds));
+    el.textContent = parts.join(" · ");
+  } catch (e) {
+    $("status").className = "error";
+    $("status").textContent = "Сервер недоступен: " + e;
+  }
+}
+
+// ---------- даты ----------
+function buildDates(s) {
+  const sel = $("dateSel");
+  sel.innerHTML = "";
+  if (s.min_start == null) return;
+  // границы в локальной дате пользователя
+  const localDay = e => {
+    const d = new Date(e * 1000);
+    return d.getFullYear() + "-" +
+      String(d.getMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getDate()).padStart(2, "0");
+  };
+  const first = localDay(s.min_start);
+  const last = localDay(s.max_stop - 1);
+  const today = localDay(Math.floor(Date.now() / 1000));
+  // строим список дней от min до max
+  let d = new Date(first + "T00:00:00");
+  const end = new Date(last + "T00:00:00");
+  let def = today >= first && today <= last ? today : first;
+  let n = 0;
+  while (d <= end && n < 60) {
+    const iso = d.getFullYear() + "-" +
+      String(d.getMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getDate()).padStart(2, "0");
+    const opt = document.createElement("option");
+    opt.value = iso;
+    const dow = d.toLocaleDateString("ru-RU", {weekday: "short"});
+    opt.textContent = iso.slice(8) + "." + iso.slice(5, 7) + " (" + dow + ")";
+    if (iso === today) opt.className = "today";
+    sel.appendChild(opt);
+    d.setDate(d.getDate() + 1);
+    n++;
+  }
+  sel.value = def;
+  state.date = def;
+  sel.onchange = () => { state.date = sel.value; if (state.chan) loadProgrammes(); };
+}
+
+// ---------- категории ----------
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+  return many;
+}
+async function loadCategories() {
+  try {
+    const cats = await (await fetch("api/categories?limit=300")).json();
+    const sel = $("catSel");
+    sel.innerHTML = "";
+    const all = document.createElement("option");
+    all.value = ""; all.textContent = cats.length
+      ? "Все категории (" + cats.length + ")" : "Категорий нет";
+    sel.appendChild(all);
+    for (const c of cats) {
+      const o = document.createElement("option");
+      o.value = c.name;
+      const ch = c.channels || 0, pr = c.count || 0;
+      o.textContent = c.name + " (" +
+        ch.toLocaleString("ru-RU") + " " + plural(ch, "канал", "канала", "каналов") +
+        ", " + pr.toLocaleString("ru-RU") + " " + plural(pr, "программа", "программы", "программ") + ")";
+      sel.appendChild(o);
+    }
+    sel.onchange = () => {
+      state.cat = sel.value;
+      $("catClear").style.display = state.cat ? "" : "none";
+      loadChannels(true);
+    };
+    if (!cats.length) sel.disabled = true;
+  } catch (e) { /* сервер ещё грузится */ }
+}
+
+// ---------- сброс категории ----------
+$("catClear").onclick = () => {
+  const sel = $("catSel");
+  sel.value = "";
+  state.cat = "";
+  $("catClear").style.display = "none";
+  loadChannels(true);
+};
+
+// ---------- каналы ----------
+let searchTimer = null;
+$("q").addEventListener("input", e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.q = e.target.value.trim();
+    loadChannels(true);
+  }, 250);
+});
+
+async function loadChannels(reset) {
+  if (reset) state.chOffset = 0;
+  const list = $("chanList");
+  try {
+    const p = new URLSearchParams({q: state.q, category: state.cat,
+      limit: state.chLimit, offset: state.chOffset});
+    if (state.favFilter) p.set("fav", "1");
+    const data = await (await fetch("api/channels?" + p)).json();
+    state.chTotal = data.total;
+    if (reset) list.innerHTML = "";
+    if (!data.items.length && state.chOffset === 0) {
+      list.innerHTML = '<div class="placeholder">' +
+        (state.favFilter ? "Нет избранных каналов — нажмите ☆ на канале" :
+                           "Ничего не найдено") + "</div>";
+      return;
+    }
+    for (const c of data.items) list.appendChild(chanRow(c));
+    if (state.chOffset + data.items.length < state.chTotal) appendPager();
+  } catch (e) {
+    list.innerHTML = '<div class="placeholder">Ошибка: ' + e + "</div>";
+  }
+}
+
+function chanRow(c) {
+  const div = document.createElement("div");
+  div.className = "chan" + (state.chan === c.id ? " active" : "");
+  div.dataset.id = c.id;
+  if (c.icon) {
+    const img = document.createElement("img");
+    img.src = c.icon; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+    img.onerror = () => img.remove();
+    div.appendChild(img);
+  }
+  const box = document.createElement("div");
+  box.style.minWidth = 0;
+  const nm = document.createElement("div");
+  nm.className = "nm"; nm.textContent = c.name; nm.title = c.name;
+  box.appendChild(nm);
+  if (c.alt) {
+    const sub = document.createElement("div");
+    sub.className = "sub"; sub.textContent = c.alt;
+    box.appendChild(sub);
+  }
+  div.appendChild(box);
+  const star = document.createElement("span");
+  star.className = "star" + (c.fav ? " on" : "");
+  star.textContent = c.fav ? "★" : "☆";
+  star.title = c.fav ? "Убрать из избранного" : "Добавить в избранное";
+  star.onclick = e => { e.stopPropagation(); toggleFav(c.id, star); };
+  div.appendChild(star);
+  div.onclick = () => selectChannel(c.id, c.name);
+  return div;
+}
+
+function appendPager() {
+  document.querySelectorAll(".pager").forEach(p => p.remove());
+  const div = document.createElement("div");
+  div.className = "pager";
+  div.innerHTML = '<span>Показано ' + (state.chOffset + state.chLimit).toLocaleString("ru-RU") +
+    " из " + state.chTotal.toLocaleString("ru-RU") + "</span>";
+  const btn = document.createElement("button");
+  btn.textContent = "Ещё"; btn.className = "secondary";
+  btn.onclick = () => {
+    btn.disabled = true;
+    state.chOffset += state.chLimit;
+    loadChannels(false);
+  };
+  div.appendChild(btn);
+  $("chanList").appendChild(div);
+}
+
+function selectChannel(id, name) {
+  state.chan = id;
+  state.chanName = name || state.chanName;
+  document.querySelectorAll(".chan").forEach(el =>
+    el.classList.toggle("active", el.dataset.id === id));
+  loadProgrammes();
+}
+
+// ---------- программы ----------
+async function loadProgrammes() {
+  const pane = $("progPane");
+  pane.innerHTML = '<div class="placeholder">Загрузка…</div>';
+  try {
+    const p = new URLSearchParams({channel: state.chan, date: state.date, tz: TZ_MIN});
+    const data = await (await fetch("api/programmes?" + p)).json();
+    renderProgrammes(data.items);
+  } catch (e) {
+    pane.innerHTML = '<div class="placeholder">Ошибка: ' + e + "</div>";
+  }
+}
+
+function renderProgrammes(items) {
+  const pane = $("progPane");
+  pane.innerHTML = "";
+  if (!items.length) {
+    pane.innerHTML = '<div class="placeholder">На эту дату нет данных</div>';
+    return;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const table = document.createElement("table");
+  table.className = "prog";
+  for (const it of items) {
+    const tr = document.createElement("tr");
+    if (now >= it.start && now < it.stop) tr.className = "now";
+    tr.classList.add("detailable");
+    tr.onclick = () => showDetail(it);
+    tr.innerHTML =
+      '<td class="t">' + fmtTime(it.start) + "</td>" +
+      '<td><div class="title"></div><div class="cats"></div></td>';
+    tr.querySelector(".title").textContent = it.title || "(без названия)";
+    if (it.desc) {
+      const d = document.createElement("div");
+      d.className = "desc"; d.textContent = it.desc;
+      tr.querySelector(".title").appendChild(d);
+    }
+    if (it.categories) {
+      const cs = tr.querySelector(".cats");
+      for (const c of it.categories.split(",")) {
+        const s = document.createElement("span");
+        s.className = "cat"; s.textContent = c.trim();
+        cs.appendChild(s);
+      }
+    }
+    table.appendChild(tr);
+  }
+  pane.appendChild(table);
+  // Для сегодняшнего дня текущая программа — самой верхней строкой
+  // (более ранние передачи при желании прокручиваются вверх).
+  // Для других дней — всегда с начала списка.
+  const nowD = new Date();
+  const todayIso = nowD.getFullYear() + "-" +
+    String(nowD.getMonth() + 1).padStart(2, "0") + "-" +
+    String(nowD.getDate()).padStart(2, "0");
+  const nowRow = state.date === todayIso ? pane.querySelector("tr.now") : null;
+  if (nowRow) {
+    pane.scrollTop += nowRow.getBoundingClientRect().top -
+      pane.getBoundingClientRect().top;
+  } else {
+    pane.scrollTop = 0;
+  }
+}
+
+// ---------- модальное окно с полным описанием ----------
+const modal = $("modal");
+function showDetail(it) {
+  modal.querySelector(".modal-title").textContent = it.title || "(без названия)";
+  const meta = [];
+  if (state.chanName) meta.push("Канал: " + state.chanName);
+  const opts = {weekday: "long", day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit"};
+  meta.push(new Date(it.start * 1000).toLocaleString("ru-RU", opts));
+  if (it.stop && it.stop !== it.start) {
+    meta.push("до " + new Date(it.stop * 1000).toLocaleTimeString("ru-RU",
+      {hour: "2-digit", minute: "2-digit"}));
+  }
+  if (it.rating) meta.push("Рейтинг: " + it.rating);
+  if (it.categories) meta.push("Категории: " + it.categories);
+  modal.querySelector(".modal-meta").textContent = meta.join(" · ");
+  modal.querySelector(".modal-desc").textContent =
+    it.desc && it.desc.trim() ? it.desc : "Описание отсутствует";
+  modal.hidden = false;
+}
+function closeModal() { modal.hidden = true; }
+$("modalClose").onclick = closeModal;
+modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+// ---------- авторизация и избранное ----------
+let currentUser = null;
+let authPromptShown = false;
+
+// при AUTH_REQUIRED=1 сервис закрыт: сразу просим вход
+function maybePromptLogin(s) {
+  if (s && s.auth_required && !currentUser && !authPromptShown) {
+    authPromptShown = true;
+    openLogin();
+  }
+}
+
+async function refreshMe() {
+  try { currentUser = (await (await fetch("api/me")).json()).user; }
+  catch (e) { currentUser = null; }
+  renderAuth();
+}
+
+function renderAuth() {
+  $("userInfo").textContent = currentUser ? "👤 " + currentUser : "";
+  $("authBtn").textContent = currentUser ? "Выйти" : "Войти";
+  $("authBtn").title = currentUser ? "Выйти" : "Войти";
+  $("favBtn").style.display = currentUser ? "" : "none";
+  if (!currentUser && state.favFilter) {
+    state.favFilter = false;
+    $("favBtn").classList.remove("active");
+    loadChannels(true);
+  }
+}
+
+$("favBtn").onclick = () => {
+  state.favFilter = !state.favFilter;
+  $("favBtn").classList.toggle("active", state.favFilter);
+  loadChannels(true);
+};
+
+$("authBtn").onclick = () => { if (currentUser) doLogout(); else openLogin(); };
+
+function openLogin() {
+  $("loginErr").textContent = "";
+  $("loginModal").hidden = false;
+  ($(currentUser ? $("loginPass") : $("loginUser"))).focus();
+}
+function closeLogin() { $("loginModal").hidden = true; }
+$("loginClose").onclick = closeLogin;
+$("loginModal").addEventListener("click", e => {
+  if (e.target === $("loginModal")) closeLogin();
+});
+$("loginUser").addEventListener("keydown", e => {
+  if (e.key === "Enter") $("loginPass").focus();
+});
+$("loginPass").addEventListener("keydown", e => {
+  if (e.key === "Enter") doLogin();
+});
+$("loginSubmit").onclick = doLogin;
+
+async function doLogin() {
+  $("loginErr").textContent = "";
+  const login = $("loginUser").value.trim();
+  const password = $("loginPass").value;
+  if (!login || !password) { $("loginErr").textContent = "Введите логин и пароль"; return; }
+  let r;
+  try {
+    r = await fetch("api/login", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({login, password})});
+  } catch (e) { $("loginErr").textContent = "Сервер недоступен"; return; }
+  if (r.ok) {
+    closeLogin();
+    $("loginPass").value = "";
+    await refreshMe();
+    loadChannels(true);  // обновить звёздочки
+  } else {
+    const d = await r.json().catch(() => ({}));
+    $("loginErr").textContent = d.detail || ("Ошибка " + r.status);
+  }
+}
+
+async function doLogout() {
+  try { await fetch("api/logout", {method: "POST"}); } catch (e) {}
+  currentUser = null;
+  renderAuth();
+  loadChannels(true);
+}
+
+async function toggleFav(chanId, starEl) {
+  if (!currentUser) { openLogin(); return; }
+  const on = starEl.classList.contains("on");
+  starEl.classList.toggle("on", !on);  // оптимистично
+  starEl.textContent = !on ? "★" : "☆";
+  starEl.title = !on ? "Убрать из избранного" : "Добавить в избранное";
+  try {
+    const r = await fetch("api/favorites/toggle", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({channel: chanId})});
+    if (!r.ok) throw new Error(r.status);
+  } catch (e) {
+    // откат
+    starEl.classList.toggle("on", on);
+    starEl.textContent = on ? "☆" : "★";
+    starEl.title = on ? "Добавить в избранное" : "Убрать из избранного";
+    if (String(e).includes("401")) openLogin();
+  }
+}
+
+// ---------- перезагрузка источника ----------
+$("reload").onclick = async () => {
+  const btn = $("reload");
+  btn.disabled = true;
+  try { await fetch("api/refresh", {method: "POST"}); } catch (e) {}
+  btn.disabled = false;
+};
+
+refreshMe();
+pollStatus();
+setInterval(pollStatus, 5000);
+</script>
+</body>
+</html>
