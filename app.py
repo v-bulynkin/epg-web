@@ -36,6 +36,7 @@ EPG Web — лёгкий веб-сервис для просмотра теле�
 
 import gzip
 import logging
+from contextlib import asynccontextmanager
 import os
 import re
 import sys
@@ -490,7 +491,16 @@ def day_range(date_str, tz_minutes):
 # FastAPI
 # ---------------------------------------------------------------------------
 
-app = FastAPI(title="EPG Web", docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def _lifespan(_app):
+    """Старт приложения: первичная загрузка/проверка базы (современная
+    замена устаревшего @app.on_event("startup"))."""
+    _startup()
+    yield
+
+
+app = FastAPI(title="EPG Web", docs_url=None, redoc_url=None,
+              openapi_url=None, lifespan=_lifespan)
 
 
 @app.middleware("http")
@@ -799,8 +809,7 @@ def handler_503(request, exc):
 # Старт
 # ---------------------------------------------------------------------------
 
-@app.on_event("startup")
-def startup():
+def _startup():
     os.makedirs(DATA_DIR, exist_ok=True)
     if EPG_URL:
         if _db_stale():
