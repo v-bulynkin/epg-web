@@ -355,7 +355,11 @@ function chanRow(c) {
   div.dataset.id = c.id;
   if (c.icon) {
     const img = document.createElement("img");
-    img.src = c.icon; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+    // Источник отдаёт логотипы только по http; на https-странице браузер
+    // блокирует их (mixed content) — гоняем через серверный прокси.
+    img.src = (c.icon.startsWith("http:") && location.protocol === "https:")
+      ? "api/logo?url=" + encodeURIComponent(c.icon) : c.icon;
+    img.loading = "lazy"; img.referrerPolicy = "no-referrer";
     img.onerror = () => img.remove();
     div.appendChild(img);
   }

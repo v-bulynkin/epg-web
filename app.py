@@ -35,15 +35,19 @@ EPG Web — лёгкий веб-сервис для просмотра теле�
 """
 
 import gzip
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
 import os
 import re
+import socket
 import sys
 import shutil
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -505,9 +509,13 @@ app = FastAPI(title="EPG Web", docs_url=None, redoc_url=None,
 
 @app.middleware("http")
 async def no_cache(request, call_next):
-    """Данные динамические — не даём браузеру кэшировать устаревшие версии."""
+    """Данные динамические — не даём браузеру кэшировать устаревшие версии.
+
+    Исключение — /api/logo: логотипы статичны, их можно кэшировать надолго.
+    """
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    if not request.url.path.startswith("/api/logo"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -519,6 +527,78 @@ def index():
 @app.get("/api/status")
 def api_status():
     return state_snapshot()
+
+
+# ---------------------------------------------------------------------------
+# Прокси логотипов каналов
+#
+# Источники EPG (например epg.one) отдают картинки только по http, а https у
+# них нет (редирект уходит на http-зеркало). Если сервис открыт по https,
+# браузер блокирует http-картинки как mixed content — логотипы не видны.
+# Прокси /api/logo скачивает картинку на сервере и отдаёт её браузеру с того
+# же origin, поэтому блокировки нет. Кэш в памяти + заголовок Cache-Control.
+# ---------------------------------------------------------------------------
+
+LOGO_CACHE_MAX = 512          # записей в кэше логотипов
+LOGO_MAX_BYTES = 4 * 1024 * 1024
+_logo_cache = {}
+_logo_cache_order = []        # порядок LRU
+
+
+def _is_public_url(url):
+    """Защита от SSRF: разрешаем только внешние (публичные) адреса."""
+    try:
+        host = urllib.parse.urlparse(url).hostname
+        if not host:
+            return False
+        for info in socket.getaddrinfo(host, None):
+            if not ipaddress.ip_address(info[4][0]).is_global:
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+class _NoPrivateRedirect(urllib.request.HTTPRedirectHandler):
+    """Не разрешаем редиректы на внутренние адреса (SSRF)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_public_url(newurl):
+            raise urllib.error.HTTPError(newurl, code,
+                                         "private address blocked", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_logo_opener = urllib.request.build_opener(_NoPrivateRedirect)
+
+
+@app.get("/api/logo")
+def api_logo(url: str = Query(...)):
+    if not (url or "").lower().startswith(("http://", "https://")):
+        raise HTTPException(400, "нужен http(s)-адрес")
+    if not _is_public_url(url):
+        raise HTTPException(400, "адрес недоступен")
+    entry = _logo_cache.get(url)
+    if entry is not None:
+        _logo_cache_order.remove(url)
+        _logo_cache_order.append(url)
+    else:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "epg-web/1.0"})
+            with _logo_opener.open(req, timeout=20) as r:
+                ctype = (r.headers.get_content_type() or "").split(";")[0].strip().lower()
+                data = r.read(LOGO_MAX_BYTES + 1)
+        except Exception:
+            raise HTTPException(404, "логотип недоступен")
+        if len(data) > LOGO_MAX_BYTES or not ctype.startswith("image/"):
+            raise HTTPException(415, "не изображение")
+        while len(_logo_cache) >= LOGO_CACHE_MAX:
+            _logo_cache.pop(_logo_cache_order.pop(0), None)
+        entry = (ctype, data)
+        _logo_cache[url] = entry
+        _logo_cache_order.append(url)
+    ctype, data = entry
+    return Response(content=data, media_type=ctype,
+                    headers={"Cache-Control": "public, max-age=604800"})
 
 
 # ---------------------------------------------------------------------------
