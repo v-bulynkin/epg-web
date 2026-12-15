@@ -818,6 +818,13 @@ def startup():
                 state.error = "EPG_URL не задан"
 
 
+class _SilentStatusFilter(logging.Filter):
+    """Не логировать постоянный опрос /api/status из интерфейса."""
+    def filter(self, record):
+        return "/api/status" not in record.getMessage()
+
+
 if __name__ == "__main__":
     import uvicorn
+    logging.getLogger("uvicorn.access").addFilter(_SilentStatusFilter())
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")

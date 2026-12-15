@@ -101,7 +101,7 @@
     #authArea { order: 0; }
     .searchbox { order: 1; flex: 1 1 100%; }
     #catSel, #dateSel { order: 2; flex: 1 1 0; min-width: 0; }
-    #catClear, #reload { order: 2; flex: none; }
+    #catClear { order: 2; flex: none; }
     /* список каналов сверху компактный, программа получает максимум места */
     main { grid-template-columns: 1fr; grid-template-rows: minmax(0, 160px) minmax(0, 1fr); }
     #chanList { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -122,7 +122,6 @@
     <select id="catSel" title="В скобках — сколько каналов и программ этой категории в источнике. Показаны каналы, где идёт хотя бы одна программа категории"><option value="">Все категории</option></select>
     <button id="catClear" class="secondary" title="Сбросить выбор категории" style="display:none">✕</button>
     <select id="dateSel" title="Дата"></select>
-    <button id="reload" class="secondary" title="Перестроить базу из источника">⟳</button>
     <span id="authArea">
       <span id="userInfo"></span>
       <button id="favBtn" class="secondary" title="Только избранные каналы" style="display:none">★ Избранное</button>
@@ -598,14 +597,6 @@ async function toggleFav(chanId, starEl) {
     if (String(e).includes("401")) openLogin();
   }
 }
-
-// ---------- перезагрузка источника ----------
-$("reload").onclick = async () => {
-  const btn = $("reload");
-  btn.disabled = true;
-  try { await fetch("api/refresh", {method: "POST"}); } catch (e) {}
-  btn.disabled = false;
-};
 
 refreshMe();
 pollStatus();

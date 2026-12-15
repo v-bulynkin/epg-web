@@ -60,6 +60,25 @@ EPG_URL="http://epg.one/ru2.xml.gz" PORT=8080 python app.py
 
 Ещё у `/api/channels` появился параметр `fav=1` — только избранные каналы (для авторизованных; у каждого элемента ответа есть поле `fav`).
 
+## Ручное обновление из командной строки
+
+Кнопки обновления в интерфейсе нет — программа качается сама по `EPG_REFRESH`, а вручную базу перестраивает эндпоинт `POST /api/refresh`:
+
+```bash
+# без авторизации
+curl -X POST http://localhost:8080/api/refresh
+```
+
+Если `AUTH_REQUIRED=1`, сначала получите cookie сессии, затем отправьте запрос с ней:
+
+```bash
+curl -c /tmp/epg.jar -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' -d '{"login":"ivan","password":"секрет"}'
+curl -b /tmp/epg.jar -X POST http://localhost:8080/api/refresh
+```
+
+Ответ — `{"ok": true, "message": "обновление запущено"}` (или «загрузка уже идёт»); скачивание и пересборка базы идут в фоне, статус виден в `/api/status` и в строке статуса интерфейса.
+
 ## Аккаунты и избранное
 
 Просмотр телепрограммы публичный — вход не нужен, если `AUTH_REQUIRED=0`. Аккаунты создаются
