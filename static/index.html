@@ -216,9 +216,9 @@ async function pollStatus() {
       "программ: " + s.programmes.toLocaleString("ru-RU"),
       "категорий: " + s.categories.toLocaleString("ru-RU"),
     ];
-    if (s.loaded_at) parts.push("обновлено: " +
-      new Date(s.loaded_at * 1000).toLocaleTimeString("ru-RU"));
-    if (s.refresh_seconds > 0) parts.push("автообновление: " + fmtDur(s.refresh_seconds));
+    if (s.loaded_at) parts.push("обновлено: " + fmtDateTime(s.loaded_at));
+    if (s.refresh_seconds > 0) parts.push("автообновление: " + fmtDur(s.refresh_seconds) +
+      (s.loaded_at ? ", следующее: " + fmtDateTime(s.loaded_at + s.refresh_seconds) : ""));
     el.textContent = parts.join(" · ");
   } catch (e) {
     $("status").className = "error";
