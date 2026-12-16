@@ -35,7 +35,7 @@ EPG_URL="http://epg.one/ru2.xml.gz" PORT=8080 python app.py
 | `EPG_TIMEOUT`          | `120`               | Таймаут загрузки, сек. |
 | `DATA_DIR`            | `./data`            | Каталог для SQLite |
 | `HOST` / `PORT`       | `0.0.0.0` / `8080` | Адрес запуска |
-| `BASE_PATH`            | (пусто)             | Префикс подпути за reverse-прокси, например `/epg` — см. раздел «Работа на подпути» |
+| `BASE_PATH`            | (пусто)             | Префикс пути за reverse-прокси, например `/epg` — см. раздел «Работа на пути URL за reverse-прокси» |
 | `AUTH_SESSION_DAYS`   | `30`                | Срок жизни сессии (cookie), дней |
 | `AUTH_COOKIE_SECURE`  | `0`                 | `1` — cookie только по HTTPS (ставьте за TLS-прокси в интернете) |
 | `AUTH_REQUIRED`       | `0`                 | `1` — закрыть весь сервис: все API кроме входа/статуса отдают 401 без логина |
@@ -79,6 +79,14 @@ curl -b /tmp/epg.jar -X POST http://localhost:8080/api/refresh
 ```
 
 Ответ — `{"ok": true, "message": "обновление запущено"}` (или «загрузка уже идёт»); скачивание и пересборка базы идут в фоне, статус виден в `/api/status` и в строке статуса интерфейса.
+
+
+> **Нюанс с `AUTH_COOKIE_SECURE=1`.** Сессия ставится с флагом `Secure`, и curl по `http://` её не отправляет — получите `«нужен вход»` даже с `-b cookie.jar`. Решения: обращаться по **https** (реальный адрес сервиса, с префиксом пути, если задан `BASE_PATH`), либо передать cookie вручную заголовком:
+>
+> ```bash
+> curl -H "Cookie: epg_sess=$(awk '$6=="epg_sess"{print $7}' /tmp/epg.jar)" \
+>   -X POST http://localhost:8080/api/refresh
+> ```
 
 ## Аккаунты и избранное
 
