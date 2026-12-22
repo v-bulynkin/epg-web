@@ -216,8 +216,13 @@ async function pollStatus() {
       "категорий: " + s.categories.toLocaleString("ru-RU"),
     ];
     if (s.loaded_at) parts.push("обновлено: " + fmtDateTime(s.loaded_at));
-    if (s.refresh_seconds > 0) parts.push("автообновление: " + fmtDur(s.refresh_seconds) +
-      (s.loaded_at ? ", следующее: " + fmtDateTime(s.loaded_at + s.refresh_seconds) : ""));
+    if (s.refresh_seconds > 0) {
+      // При EPG_REFRESH_AT сервер сам знает время следующего запуска.
+      const next = s.next_refresh_at || (s.loaded_at ? s.loaded_at + s.refresh_seconds : 0);
+      parts.push("автообновление: " + fmtDur(s.refresh_seconds) +
+        (s.refresh_at ? ", в " + s.refresh_at : "") +
+        (next ? ", следующее: " + fmtDateTime(next) : ""));
+    }
     el.textContent = parts.join(" · ");
   } catch (e) {
     $("status").className = "error";

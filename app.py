@@ -9,9 +9,20 @@ EPG Web — лёгкий веб-сервис для просмотра теле�
                        автоматически по сигнатуре файла.
   EPG_REFRESH          интервал автообновления с единицами измерения:
                        1w / 3d / 30h / 180m (минуты, часы, дни, недели);
-                       без суффикса считается в часах. 0 или пусто — не
-                       автообновлять. При старте источник качается, только
-                       если базы нет или она старше этого интервала.
+                       без суффикса считается в часах. Только целые числа:
+                       дробные значения (1.5d, 2.5h) не допускаются.
+                       0 или пусто — не автообновлять. При старте источник
+                       качается, только если базы нет или она старше этого
+                       интервала.
+  EPG_REFRESH_AT        время начала автообновления, формат 24 часа HH:MM
+                       (например, 02:30). Пусто - обновлять через каждый
+                       интервал EPG_REFRESH. Задано - синхронизация
+                       происходит в HH:MM по местному времени сервера, а
+                       следующий запуск - через EPG_REFRESH: например, 3d +
+                       02:30 даёт архив каждые 3 дня в 02:30 ночи. Работает
+                       только когда EPG_REFRESH - целое число суток или недель
+                       (3d, 1w); для интервалов в часах/минутах (30h, 180m)
+                       и при EPG_REFRESH=0 не используется.
   EPG_TIMEOUT           таймаут загрузки, сек. (по умолчанию 120).
   DATA_DIR              каталог для баз SQLite (по умолчанию ./data).
   HOST / PORT           адрес запуска (по умолчанию 0.0.0.0:8080).
@@ -68,22 +79,56 @@ def env(name: str, default: str = "") -> str:
 
 
 def parse_duration(s):
-    """'1w'/'3d'/'30h'/'180m' (число без суффикса = часы) -> секунды."""
-    s = s.strip().lower().replace(",", ".")
+    """'1w'/'3d'/'30h'/'180m' (число без суффикса = часы) -> (секунды, единица).
+
+    Только целые числа: дробные значения (1.5d, 2.5h) не допускаются.
+    """
+    s = s.strip().lower()
     if not s:
-        return 0
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([mhdw]?)", s)
+        return 0, ""
+    m = re.fullmatch(r"(\d+)\s*([mhdw]?)", s)
     if not m:
         raise ValueError(
-            f"Не удалось разобрать EPG_REFRESH={s!r}: укажите число с суффиксом "
-            "m/h/d/w, например 1w, 3d, 30h, 180m")
+            f"Не удалось разобрать EPG_REFRESH={s!r}: укажите целое число с "
+            "суффиксом m/h/d/w, например 1w, 3d, 30h, 180m "
+            "(дробные значения не допускаются)")
     mult = {"": 3600, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
-    return int(float(m.group(1)) * mult)
+    return int(m.group(1)) * mult, m.group(2)
+
+
+def _fmt_hhmm(t):
+    """(часы, минуты) -> '02:30'; None -> ''."""
+    return f"{t[0]:02d}:{t[1]:02d}" if t else ""
+
+
+def parse_hhmm(s):
+    """'02:30' (24-часовой формат HH:MM) -> (часы, минуты); пусто -> None."""
+    s = s.strip()
+    if not s:
+        return None
+    m = re.fullmatch(r"(\d{1,2}):([0-5]\d)", s)
+    if not m or int(m.group(1)) > 23:
+        raise ValueError(
+            f"Не удалось разобрать EPG_REFRESH_AT={s!r}: укажите время в "
+            "24-часовом формате HH:MM, например 02:30")
+    return int(m.group(1)), int(m.group(2))
 
 
 EPG_URL = env("EPG_URL")
 EPG_TIMEOUT = int(env("EPG_TIMEOUT", "120"))
-EPG_REFRESH_SECONDS = parse_duration(env("EPG_REFRESH"))  # 0 = не автообновлять
+EPG_REFRESH_SECONDS, EPG_REFRESH_UNIT = parse_duration(env("EPG_REFRESH"))  # 0 = не автообновлять
+# EPG_REFRESH_AT_RAW - время, заданное пользователем (часы, минуты) или None.
+EPG_REFRESH_AT_RAW = parse_hhmm(env("EPG_REFRESH_AT"))
+# EPG_REFRESH_AT - действующее время начала автообновления или None. Работает
+# только когда интервал - целое число суток/недель (3d, 1w): тогда время часа
+# каждое раз одинаковое. Для интервалов в часах/минутах (30h, 180m) и при
+# EPG_REFRESH=0 время начала зафиксировать нельзя - EPG_REFRESH_AT = None
+# (предупреждение в _startup).
+EPG_REFRESH_AT = (EPG_REFRESH_AT_RAW
+                  if EPG_REFRESH_AT_RAW and EPG_REFRESH_UNIT in ("d", "w")
+                  and EPG_REFRESH_SECONDS > 0
+                  else None)
+EPG_REFRESH_AT_STR = _fmt_hhmm(EPG_REFRESH_AT)
 DATA_DIR = env("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
 HOST = env("HOST", "0.0.0.0")
 PORT = int(env("PORT", "8080"))
@@ -130,6 +175,9 @@ class State:
 state = State()
 _refresh_event = threading.Event()
 _load_lock = threading.Lock()
+# Epoch-время следующего запланированного запуска (заполняется refresh_loop,
+# когда задан EPG_REFRESH_AT; иначе None). Отдаётся в /api/status.
+_next_sync_epoch = None
 
 
 def state_snapshot():
@@ -146,6 +194,8 @@ def state_snapshot():
             "max_stop": state.max_stop,
             "error": state.error,
             "refresh_seconds": EPG_REFRESH_SECONDS,
+            "refresh_at": EPG_REFRESH_AT_STR or None,
+            "next_refresh_at": _next_sync_epoch,
         }
 
 
@@ -450,8 +500,40 @@ def _db_stale():
 
 
 def refresh_loop():
+    """Автообновление в фоне.
+
+    Без EPG_REFRESH_AT: обновление через каждые EPG_REFRESH секунд.
+    С EPG_REFRESH_AT (HH:MM): обновление в момент HH:MM по местному времени
+    сервера; первый запуск - ближайшая будущая точка HH:MM, каждый
+    следующий - через интервал EPG_REFRESH. EPG_REFRESH_AT работает только
+    когда интервал - целое число суток/недель (3d, 1w): тогда время часа
+    каждое раз одинаковое (например, каждые 3 дня в 02:30 ночи); для
+    интервалов в часах/минутах время начала не фиксируется (EPG_REFRESH_AT
+    = None, см. предупреждение в _startup).
+    """
+    last = None  # время предыдущего запланированного запуска (datetime)
+    global _next_sync_epoch
     while True:
-        _refresh_event.wait(EPG_REFRESH_SECONDS)
+        if EPG_REFRESH_AT is None:
+            delay = float(EPG_REFRESH_SECONDS)
+        else:
+            hh, mm = EPG_REFRESH_AT
+            now = datetime.now()
+            if last is None:
+                # Первый запуск - ближайшая будущая точка HH:MM.
+                target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if target <= now:
+                    target += timedelta(days=1)
+            else:
+                # Следующий - первая точка HH:MM не раньше чем через интервал.
+                anchor = last + timedelta(seconds=EPG_REFRESH_SECONDS)
+                target = anchor.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if target < anchor:
+                    target += timedelta(days=1)
+            delay = max((target - now).total_seconds(), 0.0)
+            last = target
+            _next_sync_epoch = target.timestamp()
+        _refresh_event.wait(delay)
         _refresh_event.clear()
         if EPG_URL:
             do_load()
@@ -898,7 +980,21 @@ def _startup():
             _mark_ready_from_db()
             log.info("База актуальна — источник не скачиваю "
                      "(интервал EPG_REFRESH=%s)", env("EPG_REFRESH") or "0")
+        if EPG_REFRESH_AT_RAW and EPG_REFRESH_AT is None:
+            raw_str = _fmt_hhmm(EPG_REFRESH_AT_RAW)
+            if EPG_REFRESH_SECONDS <= 0:
+                log.warning("EPG_REFRESH_AT=%s задано, но EPG_REFRESH=0 - "
+                            "автообновление отключено", raw_str)
+            else:
+                log.warning("EPG_REFRESH_AT=%s не используется: EPG_REFRESH=%s - "
+                            "время начала работает только для целого числа "
+                            "суток/недель (3d, 1w)",
+                            raw_str, env("EPG_REFRESH") or "0")
         if EPG_REFRESH_SECONDS > 0:
+            if EPG_REFRESH_AT:
+                log.info("Автообновление: интервал %s, время начала %s "
+                         "(местное время сервера)",
+                         env("EPG_REFRESH") or "0", EPG_REFRESH_AT_STR)
             threading.Thread(target=refresh_loop, daemon=True).start()
     else:
         _mark_ready_from_db()
