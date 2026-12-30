@@ -235,18 +235,26 @@ function buildDates(s) {
   const sel = $("dateSel");
   sel.innerHTML = "";
   if (s.min_start == null) return;
-  // Список дат привязан к сегодняшней: -30...+30 дней. Границы источника
-  // (min_start/max_stop) не используем — даже если в источнике мусор со
-  // старыми датами, список не поедет.
+  // Список дат привязан к сегодняшней: от -EPG_PAST_DAYS до +EPG_FUTURE_DAYS
+  // (значения приходят из /api/status). Окно дополнительно обрезается по
+  // датам, где реально есть программы, — пустых дней в списке не будет.
   const fmt = d => d.getFullYear() + "-" +
     String(d.getMonth() + 1).padStart(2, "0") + "-" +
     String(d.getDate()).padStart(2, "0");
+  const localDay = e => fmt(new Date(e * 1000));
   const today0 = new Date();
   today0.setHours(0, 0, 0, 0);
-  const start = new Date(today0);
-  start.setDate(start.getDate() - 30);
-  const end = new Date(today0);
-  end.setDate(end.getDate() + 30);
+  const past = s.past_days != null ? s.past_days : 3;
+  const future = s.future_days != null ? s.future_days : 14;
+  let start = new Date(today0);
+  start.setDate(start.getDate() - past);
+  let end = new Date(today0);
+  end.setDate(end.getDate() + future);
+  const dataFirst = new Date(localDay(s.min_start) + "T00:00:00");
+  const dataLast = new Date(localDay(s.max_stop - 1) + "T00:00:00");
+  if (start < dataFirst) start = dataFirst;
+  if (end > dataLast) end = dataLast;
+  if (end < start) end = start;
   const today = fmt(today0);
   let d = new Date(start);
   while (d <= end) {
@@ -260,7 +268,8 @@ function buildDates(s) {
     d.setDate(d.getDate() + 1);
   }
   sel.value = today;
-  state.date = today;
+  if (sel.value !== today && sel.options.length) sel.value = sel.options[0].value;
+  state.date = sel.value;
   sel.onchange = () => { state.date = sel.value; if (state.chan) loadProgrammes(); };
 }
 

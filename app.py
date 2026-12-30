@@ -29,6 +29,10 @@ EPG Web — лёгкий веб-сервис для просмотра теле�
   BASE_PATH             префикс подпути за reverse-прокси: "" (по умолчанию,
                        сервис в корне домена) или "/epg" — тогда сервис
                        отвечает на http://example.com/epg.
+  EPG_PAST_DAYS         сколько дней назад от сегодняшней показывать в списке
+                       дат веб-интерфейса (по умолчанию 3)
+  EPG_FUTURE_DAYS       сколько дней вперёд от сегодняшней показывать в списке
+                       дат веб-интерфейса (по умолчанию 14)
 
   AUTH_SESSION_DAYS     срок жизни сессии (cookie), дней (по умолчанию 30).
   AUTH_COOKIE_SECURE    1 — cookie только по HTTPS (для доступа из
@@ -129,6 +133,11 @@ EPG_REFRESH_AT = (EPG_REFRESH_AT_RAW
                   and EPG_REFRESH_SECONDS > 0
                   else None)
 EPG_REFRESH_AT_STR = _fmt_hhmm(EPG_REFRESH_AT)
+# Окно списка дат в веб-интерфейсе: от -EPG_PAST_DAYS до +EPG_FUTURE_DAYS
+# от сегодняшней даты. Фронтенд дополнительно обрезает его по датам, где
+# реально есть программы, — пустых дней в списке не показывает.
+EPG_PAST_DAYS = max(0, int(env("EPG_PAST_DAYS", "3")))
+EPG_FUTURE_DAYS = max(0, int(env("EPG_FUTURE_DAYS", "14")))
 DATA_DIR = env("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
 HOST = env("HOST", "0.0.0.0")
 PORT = int(env("PORT", "8080"))
@@ -196,6 +205,8 @@ def state_snapshot():
             "refresh_seconds": EPG_REFRESH_SECONDS,
             "refresh_at": EPG_REFRESH_AT_STR or None,
             "next_refresh_at": _next_sync_epoch,
+            "past_days": EPG_PAST_DAYS,
+            "future_days": EPG_FUTURE_DAYS,
         }
 
 
