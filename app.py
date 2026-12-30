@@ -630,6 +630,46 @@ def api_status():
     return state_snapshot()
 
 
+@app.get("/api/dates")
+def api_dates(tz: int = Query(0, description="Смещение часового пояса клиента в минутах")):
+    """Окно списка дат в часовом поясе клиента.
+
+    Единственный источник списка дат для веб- и Android-клиентов: сервер
+    знает и настройки окна (-EPG_PAST_DAYS / +EPG_FUTURE_DAYS), и реальные
+    границы данных в базе, поэтому клиенты не дублируют эту логику.
+
+    Возвращает {"dates": ["ГГГГ-ММ-ДД", ...]} - ISO-строки дат, где
+    программы реально есть (пустые дни отсекаются). При пустой базе - [].
+    """
+    con = get_conn()
+    if con is None:
+        return {"dates": []}
+    try:
+        row = con.execute("SELECT MIN(start), MAX(stop) FROM programmes").fetchone()
+    finally:
+        con.close()
+    min_start, max_stop = (row[0], row[1]) if row else (None, None)
+    if min_start is None:
+        return {"dates": []}
+    tzinfo = timezone(timedelta(minutes=tz))
+    today = datetime.now(tzinfo).date()
+    start = today - timedelta(days=EPG_PAST_DAYS)
+    end = today + timedelta(days=EPG_FUTURE_DAYS)
+    # Обрезаем окно по фактическим границам данных в базе: пустых дней
+    # в списке быть не должно.
+    data_first = datetime.fromtimestamp(int(min_start), tz=timezone.utc).astimezone(tzinfo).date()
+    data_last = (datetime.fromtimestamp(int(max_stop) - 1, tz=timezone.utc)
+                 .astimezone(tzinfo).date())
+    if start < data_first:
+        start = data_first
+    if end > data_last:
+        end = data_last
+    if end < start:
+        end = start
+    n_days = (end - start).days + 1
+    return {"dates": [(start + timedelta(days=i)).isoformat() for i in range(n_days)]}
+
+
 # ---------------------------------------------------------------------------
 # Прокси логотипов каналов
 #

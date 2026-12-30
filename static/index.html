@@ -166,7 +166,7 @@ const $ = id => document.getElementById(id);
 const state = {
   q: "", cat: "", date: "", chan: null,
   chOffset: 0, chLimit: 200, chTotal: 0,
-  minDate: null, maxDate: null, ready: false,
+  ready: false,
   favFilter: false,
 };
 
@@ -204,8 +204,7 @@ async function pollStatus() {
     }
     if (!state.ready) {
       state.ready = true;
-      state.minDate = s.min_start; state.maxDate = s.max_stop;
-      buildDates(s);
+      buildDates();
       loadCategories();
       loadChannels(true);
     }
@@ -231,44 +230,34 @@ async function pollStatus() {
 }
 
 // ---------- даты ----------
-function buildDates(s) {
+// Список дат строится на сервере (/api/dates) с учётом часового пояса
+// клиента и настроек окна (EPG_PAST_DAYS / EPG_FUTURE_DAYS). Клиент
+// только отображает готовый список - та же логика, что у Android-приложения.
+async function buildDates() {
   const sel = $("dateSel");
   sel.innerHTML = "";
-  if (s.min_start == null) return;
-  // Список дат привязан к сегодняшней: от -EPG_PAST_DAYS до +EPG_FUTURE_DAYS
-  // (значения приходят из /api/status). Окно дополнительно обрезается по
-  // датам, где реально есть программы, — пустых дней в списке не будет.
-  const fmt = d => d.getFullYear() + "-" +
-    String(d.getMonth() + 1).padStart(2, "0") + "-" +
-    String(d.getDate()).padStart(2, "0");
-  const localDay = e => fmt(new Date(e * 1000));
-  const today0 = new Date();
-  today0.setHours(0, 0, 0, 0);
-  const past = s.past_days != null ? s.past_days : 3;
-  const future = s.future_days != null ? s.future_days : 14;
-  let start = new Date(today0);
-  start.setDate(start.getDate() - past);
-  let end = new Date(today0);
-  end.setDate(end.getDate() + future);
-  const dataFirst = new Date(localDay(s.min_start) + "T00:00:00");
-  const dataLast = new Date(localDay(s.max_stop - 1) + "T00:00:00");
-  if (start < dataFirst) start = dataFirst;
-  if (end > dataLast) end = dataLast;
-  if (end < start) end = start;
-  const today = fmt(today0);
-  let d = new Date(start);
-  while (d <= end) {
-    const iso = fmt(d);
+  let data;
+  try {
+    data = await (await fetch("api/dates?tz=" + TZ_MIN)).json();
+  } catch (e) {
+    return;
+  }
+  const dates = data.dates || [];
+  const today = new Date();
+  const todayIso = today.getFullYear() + "-" +
+    String(today.getMonth() + 1).padStart(2, "0") + "-" +
+    String(today.getDate()).padStart(2, "0");
+  for (const iso of dates) {
+    const d = new Date(iso + "T00:00:00");
     const opt = document.createElement("option");
     opt.value = iso;
     const dow = d.toLocaleDateString("ru-RU", {weekday: "short"});
     opt.textContent = iso.slice(8) + "." + iso.slice(5, 7) + " (" + dow + ")";
-    if (iso === today) opt.className = "today";
+    if (iso === todayIso) opt.className = "today";
     sel.appendChild(opt);
-    d.setDate(d.getDate() + 1);
   }
-  sel.value = today;
-  if (sel.value !== today && sel.options.length) sel.value = sel.options[0].value;
+  sel.value = todayIso;
+  if (sel.value !== todayIso && sel.options.length) sel.value = sel.options[0].value;
   state.date = sel.value;
   sel.onchange = () => { state.date = sel.value; if (state.chan) loadProgrammes(); };
 }
