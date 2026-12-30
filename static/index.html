@@ -235,25 +235,22 @@ function buildDates(s) {
   const sel = $("dateSel");
   sel.innerHTML = "";
   if (s.min_start == null) return;
-  // границы в локальной дате пользователя
-  const localDay = e => {
-    const d = new Date(e * 1000);
-    return d.getFullYear() + "-" +
-      String(d.getMonth() + 1).padStart(2, "0") + "-" +
-      String(d.getDate()).padStart(2, "0");
-  };
-  const first = localDay(s.min_start);
-  const last = localDay(s.max_stop - 1);
-  const today = localDay(Math.floor(Date.now() / 1000));
-  // строим список дней от min до max
-  let d = new Date(first + "T00:00:00");
-  const end = new Date(last + "T00:00:00");
-  let def = today >= first && today <= last ? today : first;
-  let n = 0;
-  while (d <= end && n < 60) {
-    const iso = d.getFullYear() + "-" +
-      String(d.getMonth() + 1).padStart(2, "0") + "-" +
-      String(d.getDate()).padStart(2, "0");
+  // Список дат привязан к сегодняшней: -30...+30 дней. Границы источника
+  // (min_start/max_stop) не используем — даже если в источнике мусор со
+  // старыми датами, список не поедет.
+  const fmt = d => d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+  const today0 = new Date();
+  today0.setHours(0, 0, 0, 0);
+  const start = new Date(today0);
+  start.setDate(start.getDate() - 30);
+  const end = new Date(today0);
+  end.setDate(end.getDate() + 30);
+  const today = fmt(today0);
+  let d = new Date(start);
+  while (d <= end) {
+    const iso = fmt(d);
     const opt = document.createElement("option");
     opt.value = iso;
     const dow = d.toLocaleDateString("ru-RU", {weekday: "short"});
@@ -261,10 +258,9 @@ function buildDates(s) {
     if (iso === today) opt.className = "today";
     sel.appendChild(opt);
     d.setDate(d.getDate() + 1);
-    n++;
   }
-  sel.value = def;
-  state.date = def;
+  sel.value = today;
+  state.date = today;
   sel.onchange = () => { state.date = sel.value; if (state.chan) loadProgrammes(); };
 }
 

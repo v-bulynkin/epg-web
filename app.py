@@ -266,6 +266,7 @@ def build_db(src_path, db_path):
     cat_canon = {}  # нижний регистр имени -> каноническое имя (склеиваем дубликаты регистра)
     next_prog_id = 0
     bad_ts = 0
+    bad_dur = 0  # записи с неприлично длинной длительностью (битые таймстемпы источника)
 
     def flush():
         if chan_buf:
@@ -294,7 +295,7 @@ def build_db(src_path, db_path):
         chan_buf.append((cid, name, alt, icon or ""))
 
     def handle_programme(el):
-        nonlocal next_prog_id, bad_ts
+        nonlocal next_prog_id, bad_ts, bad_dur
         start = to_epoch(el.get("start"))
         if start is None:
             bad_ts += 1
@@ -302,6 +303,12 @@ def build_db(src_path, db_path):
         stop = to_epoch(el.get("stop"))
         if stop is None or stop <= start:
             stop = start + 3600
+        elif stop - start > 30 * 86400:
+            # В источнике встречаются битые таймстемпы (например, start —
+            # июль, stop — апрель следующего года). Одна такая запись тянула
+            # диапазон дат на месяцы — отбрасываем её и считаем в bad_dur.
+            bad_dur += 1
+            return
         chan = el.get("channel") or ""
 
         title = _text(el, "title") or ""
@@ -381,6 +388,7 @@ def build_db(src_path, db_path):
         "min_start": min_start,
         "max_stop": max_stop,
         "bad_ts": bad_ts,
+        "bad_dur": bad_dur,
     }
 
 
